@@ -4032,10 +4032,13 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
     // the unrolled fixed-count loop variants miscompile on Qualcomm's driver
     const uint32_t rms_unroll = device->driver_id != vk::DriverId::eQualcommProprietary;
 #define RMS_SHADER(name) (rms_subgroups ? name##_subgroup_len : name##_len), (rms_subgroups ? name##_subgroup_data : name##_data)
-    // 128/256/512 block sizes, picked by row length
+    // 128/256/512 block sizes, picked by row length.
+    // Alchemist on Mesa: 256- and 512-wide workgroups run 2-5x slower than 128 at every row length
+    // measured (1024-9728 columns), so all three entries use 128 there.
+    const bool rms_alchemist = ggml_vk_intel_alchemist(device) && device->driver_id == vk::DriverId::eIntelOpenSourceMESA;
     for (uint32_t i = 0; i < 3; ++i) {
-        const uint32_t block_size = 128u << i;
-        const std::string suffix = "_" + std::to_string(block_size);
+        const uint32_t block_size = rms_alchemist ? 128u : 128u << i;
+        const std::string suffix = "_" + std::to_string(128u << i);
         ggml_vk_create_pipeline2(device, device->pipeline_rms_norm[0][0][i], "rms_norm_f32" + suffix, RMS_SHADER(rms_norm_f32), "main", 4, sizeof(vk_op_binary_push_constants), {1, 1, 1}, {0, 0, 0, block_size, rms_unroll}, 1, true, rms_subgroups);
         ggml_vk_create_pipeline2(device, device->pipeline_rms_norm[0][1][i], "rms_norm_mul_f32" + suffix, RMS_SHADER(rms_norm_f32), "main", 4, sizeof(vk_op_binary_push_constants), {1, 1, 1}, {0, 1, 0, block_size, rms_unroll}, 1, true, rms_subgroups);
         ggml_vk_create_pipeline2(device, device->pipeline_rms_norm[1][0][i], "rms_norm_bf16" + suffix, RMS_SHADER(rms_norm_bf16), "main", 4, sizeof(vk_op_binary_push_constants), {1, 1, 1}, {0, 0, 0, block_size, rms_unroll}, 1, true, rms_subgroups);
